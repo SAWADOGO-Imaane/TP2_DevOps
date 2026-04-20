@@ -1,0 +1,87 @@
+---
+# ServiceAccount : identite utilisee par les pods de l application
+# Principe du moindre privilege : chaque composant a uniquement les droits dont il a besoin
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mon-app-sa
+  namespace: tp2
+  labels:
+    app: mon-app
+
+---
+# Role : ensemble de permissions limitees au namespace tp2
+# Ce Role permet uniquement de lire les Pods et les ConfigMaps
+# Il n autorise pas la creation, modification ou suppression de ressources
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mon-app-role
+  namespace: tp2
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+
+---
+# RoleBinding : associe le Role au ServiceAccount dans le namespace tp2
+# Uniquement dans le namespace tp2, pas dans les autres namespaces
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mon-app-rolebinding
+  namespace: tp2
+subjects:
+  - kind: ServiceAccount
+    name: mon-app-sa
+    namespace: tp2
+roleRef:
+  kind: Role
+  apiVersion: rbac.authorization.k8s.io/v1
+  name: mon-app-role
+
+---
+# Role supplementaire pour un administrateur du namespace tp2
+# Cet administrateur peut gerer les deployments et les services du namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tp2-admin-role
+  namespace: tp2
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services", "pods", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+---
+# ServiceAccount pour l administrateur du namespace
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tp2-admin-sa
+  namespace: tp2
+
+---
+# RoleBinding pour l administrateur
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tp2-admin-rolebinding
+  namespace: tp2
+subjects:
+  - kind: ServiceAccount
+    name: tp2-admin-sa
+    namespace: tp2
+roleRef:
+  kind: Role
+  apiGroup: rbac.authorization.k8s.io
+  name: tp2-admin-role

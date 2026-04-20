@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TP2 - Dashboard Scaling & Rollback</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            color: white;
+            margin-bottom: 40px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        header p {
+            font-size: 1.1em;
+            opacity: 0.95;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            transition: all 0.3s ease;
+        }
+
+        .card h2 {
+            color: #667eea;
+            margin-bottom: 20px;
+            font-size: 1.5em;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+
+        .pods-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .pod {
+            aspect-ratio: 1;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: white;
+            font-size: 0.9em;
+            cursor: pointer;
+            transition: all 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        .pod.running {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            animation: pulse-green 2s infinite;
+        }
+
+        .pod.pending {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            animation: pulse-red 1.5s infinite;
+        }
+
+        .pod.terminating {
+            background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+            animation: fade-out 2s forwards;
+            opacity: 0.5;
+        }
+
+        .pod.creating {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            animation: pulse-blue 1.5s infinite;
+        }
+
+        @keyframes pulse-green {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        @keyframes pulse-red {
+            0%, 100% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.05); opacity: 1; }
+        }
+
+        @keyframes pulse-blue {
+            0%, 100% { transform: scale(0.9); }
+            50% { transform: scale(1); }
+        }
+
+        @keyframes fade-out {
+            0% { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(0.5); }
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .stat {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 1.8em;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .stat-label {
+            font-size: 0.9em;
+            opacity: 0.9;
+        }
+
+        .image-info {
+            background: #f5f5f5;
+            padding: 15px;
+            border-left: 4px solid #667eea;
+            border-radius: 5px;
+            margin-bottom: 15px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .image-tag {
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-weight: bold;
+            margin: 0 5px 0 0;
+        }
+
+        .tag-latest {
+            background: #4caf50;
+            color: white;
+        }
+
+        .tag-v2 {
+            background: #ff9800;
+            color: white;
+        }
+
+        .controls {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+
+        .btn-success:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(17, 153, 142, 0.4);
+        }
+
+        .btn-warning {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+
+        .btn-warning:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(245, 87, 108, 0.4);
+        }
+
+        .btn-info {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+        }
+
+        .btn-info:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(79, 172, 254, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        .timeline {
+            position: relative;
+            padding: 20px 0;
+        }
+
+        .timeline-item {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 15px;
+            opacity: 0;
+            animation: slideIn 0.5s ease forwards;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .timeline-marker {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: #667eea;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            flex-shrink: 0;
+        }
+
+        .timeline-content {
+            flex: 1;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 8px;
+            border-left: 3px solid #667eea;
+        }
+
+        .timestamp {
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        .legend {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 2px solid #eee;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .legend-dot {
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+        }
+
+        .phase-indicator {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+
+        .phase-indicator.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        @media (max-width: 1200px) {
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .alert {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            animation: slideIn 0.5s ease;
+        }
+
+        .alert-info {
+            background: #e3f2fd;
+            color: #1976d2;
+            border-left: 4px solid #1976d2;
+        }
+
+        .alert-success {
+            background: #e8f5e9;
+            color: #388e3c;
+            border-left: 4px solid #388e3c;
+        }
+
+        .alert-warning {
+            background: #fff3e0;
+            color: #f57c00;
+            border-left: 4px solid #f57c00;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🚀 TP2 - Dashboard Kubernetes</h1>
+            <p>Démonstration Interactive : Scaling & Rollback</p>
+        </header>
+
+        <div class="phase-indicator active" id="phaseIndicator">
+            Phase: INITIALISATION
+        </div>
+
+        <div class="dashboard">
+            <!-- Carte 1: Scaling -->
+            <div class="card">
+                <h2>📈 Scaling Horizontal (Déploiement)</h2>
+                
+                <div class="stats">
+                    <div class="stat">
+                        <div class="stat-value" id="replicasCount">3</div>
+                        <div class="stat-label">Replicas</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="podsRunning">3</div>
+                        <div class="stat-label">Pods Running</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="utilization">Low</div>
+                        <div class="stat-label">CPU Utilization</div>
+                    </div>
+                </div>
+
+                <div class="alert alert-info">
+                    <strong>ℹ️ Info :</strong> Affichage des pods du Deployment. Cliquez sur les boutons pour simuler le scaling.
+                </div>
+
+                <div class="pods-grid" id="podsContainer">
+                    <!-- Les pods seront générés ici -->
+                </div>
+
+                <div class="controls">
+                    <button class="btn-success" onclick="scaleUp()">Scale UP +1</button>
+                    <button class="btn-warning" onclick="scaleDown()">Scale DOWN -1</button>
+                    <button class="btn-info" onclick="resetScale()">Reset à 3</button>
+                </div>
+
+                <div class="legend">
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);"></div>
+                        <span>Running</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);"></div>
+                        <span>Creating</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-dot" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);"></div>
+                        <span>Terminating</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Carte 2: Rolling Update & Rollback -->
+            <div class="card">
+                <h2>🔄 Rolling Update & Rollback</h2>
+                
+                <div class="image-info">
+                    <div style="margin-bottom: 10px; font-weight: bold;">Image Deployment:</div>
+                    <span class="image-tag tag-latest" id="imageTag">mon-app-tp1:latest</span>
+                    <div style="margin-top: 10px; font-size: 0.9em; color: #666;">
+                        Révision: <strong id="revision">1</strong>
+                    </div>
+                </div>
+
+                <div class="alert alert-info">
+                    <strong>ℹ️ Info :</strong> Simulez une mise à jour et un rollback d'image.
+                </div>
+
+                <div class="controls full-width">
+                    <button class="btn-primary" onclick="rolloutUpdate()">🔄 Rolling Update (v2)</button>
+                    <button class="btn-warning" onclick="rolloutRollback()">⏮️ Rollback</button>
+                </div>
+
+                <div style="margin-top: 30px; border-top: 2px solid #eee; padding-top: 20px;">
+                    <h3 style="color: #667eea; margin-bottom: 15px;">Historique des Révisions</h3>
+                    <div class="timeline" id="timeline">
+                        <!-- La timeline sera remplie ici -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Carte 3: Détails des Pods -->
+            <div class="card full-width">
+                <h2>📊 État en Temps Réel</h2>
+                
+                <div class="stats">
+                    <div class="stat">
+                        <div class="stat-value" id="totalPods">3</div>
+                        <div class="stat-label">Total Pods</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="readyPods">3</div>
+                        <div class="stat-label">Ready</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="upToDatePods">3</div>
+                        <div class="stat-label">Up-to-Date</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="availablePods">3</div>
+                        <div class="stat-label">Available</div>
+                    </div>
+                </div>
+
+                <div id="eventLog" style="margin-top: 20px;">
+                    <h3 style="color: #667eea; margin-bottom: 15px;">📋 Journal des Événements</h3>
+                    <div style="background: #f5f5f5; padding: 15px; border-radius: 8px; max-height: 300px; overflow-y: auto; font-family: 'Courier New', monospace; font-size: 0.9em;">
+                        <div id="events"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer style="text-align: center; color: white; margin-top: 40px; opacity: 0.8;">
+            <p>TP2 - Déploiement automatisé, orchestration et sécurité Kubernetes | SAWADOGO Imaane - Institut 2iE</p>
+            <p style="font-size: 0.9em; margin-top: 10px;">💡 Conseil: Prenez des captures d'écran à chaque phase importante!</p>
+        </footer>
+    </div>
+
+    <script>
+        // État global
+        let state = {
+            replicas: 3,
+            pods: [],
+            revision: 1,
+            imageVersion: 'latest',
+            events: [],
+            scale: 3,
+            targetScale: 3
+        };
+
+        // Initialisation
+        function init() {
+            updatePhase('INITIALISATION');
+            createPods(state.replicas);
+            addEvent('Démarrage du cluster Kubernetes', 'info');
+            addEvent('Création du Deployment avec 3 replicas', 'info');
+            addEvent(`Image: mon-app-tp1:${state.imageVersion}`, 'success');
+            setTimeout(() => updatePhase('READY'), 1000);
+        }
+
+        // Créer les pods
+        function createPods(count) {
+            state.pods = [];
+            for (let i = 1; i <= count; i++) {
+                state.pods.push({
+                    id: i,
+                    status: 'running',
+                    name: `mon-app-deployment-xy12${String(i).padStart(2, '0')}`,
+                    image: `mon-app-tp1:${state.imageVersion}`
+                });
+            }
+            renderPods();
+            updateStats();
+        }
+
+        // Rendre les pods
+        function renderPods() {
+            const container = document.getElementById('podsContainer');
+            container.innerHTML = '';
+            
+            state.pods.forEach(pod => {
+                const podEl = document.createElement('div');
+                podEl.className = `pod ${pod.status}`;
+                podEl.textContent = `Pod ${pod.id}`;
+                podEl.title = pod.name;
+                container.appendChild(podEl);
+            });
+        }
+
+        // Scale up
+        function scaleUp() {
+            state.targetScale = Math.min(state.targetScale + 1, 10);
+            updatePhase(`SCALING UP - ${state.replicas} → ${state.targetScale}`);
+            addEvent(`Scale UP : ${state.replicas} → ${state.targetScale} replicas`, 'warning');
+            
+            // Ajouter des pods avec transition
+            let currentCount = state.pods.length;
+            for (let i = currentCount + 1; i <= state.targetScale; i++) {
+                state.pods.push({
+                    id: i,
+                    status: 'creating',
+                    name: `mon-app-deployment-xy12${String(i).padStart(2, '0')}`,
+                    image: `mon-app-tp1:${state.imageVersion}`
+                });
+            }
+            
+            renderPods();
+            
+            // Passer en running après animation
+            setTimeout(() => {
+                state.pods.forEach(pod => pod.status = 'running');
+                state.replicas = state.targetScale;
+                renderPods();
+                updateStats();
+                addEvent(`✓ Scaling UP complété - ${state.replicas} replicas actifs`, 'success');
+                updatePhase('READY');
+            }, 2000);
+        }
+
+        // Scale down
+        function scaleDown() {
+            if (state.targetScale <= 1) return;
+            
+            state.targetScale = Math.max(state.targetScale - 1, 1);
+            updatePhase(`SCALING DOWN - ${state.replicas} → ${state.targetScale}`);
+            addEvent(`Scale DOWN : ${state.replicas} → ${state.targetScale} replicas`, 'warning');
+            
+            // Marquer les pods à supprimer
+            let toRemove = state.pods.length - state.targetScale;
+            for (let i = 0; i < toRemove; i++) {
+                state.pods[state.pods.length - 1 - i].status = 'terminating';
+            }
+            
+            renderPods();
+            
+            // Supprimer après animation
+            setTimeout(() => {
+                state.pods = state.pods.slice(0, state.targetScale);
+                state.replicas = state.targetScale;
+                renderPods();
+                updateStats();
+                addEvent(`✓ Scaling DOWN complété - ${state.replicas} replicas actifs`, 'success');
+                updatePhase('READY');
+            }, 2000);
+        }
+
+        // Reset scale
+        function resetScale() {
+            state.targetScale = 3;
+            state.scale = 3;
+            createPods(3);
+            addEvent('Réinitialisation à 3 replicas', 'info');
+            updatePhase('READY');
+        }
+
+        // Rolling Update
+        function rolloutUpdate() {
+            const newVersion = state.imageVersion === 'latest' ? 'v2' : 'latest';
+            updatePhase(`ROLLING UPDATE - latest → ${newVersion}`);
+            addEvent(`Mise à jour de l'image : mon-app-tp1:${state.imageVersion} → mon-app-tp1:${newVersion}`, 'warning');
+            
+            state.revision++;
+            state.imageVersion = newVersion;
+            
+            // Simuler le rolling update
+            let updateCount = 0;
+            const interval = setInterval(() => {
+                if (updateCount < state.pods.length) {
+                    state.pods[updateCount].status = 'creating';
+                    state.pods[updateCount].image = `mon-app-tp1:${newVersion}`;
+                    renderPods();
+                    updateCount++;
+                } else {
+                    clearInterval(interval);
+                    state.pods.forEach(pod => pod.status = 'running');
+                    renderPods();
+                    updateImageTag();
+                    addEvent(`✓ Rolling Update complété - Revision ${state.revision}`, 'success');
+                    updatePhase('READY');
+                    addTimelineItem(`Mise à jour vers v${newVersion}`, 'success');
+                }
+            }, 800);
+        }
+
+        // Rollback
+        function rolloutRollback() {
+            const previousVersion = state.imageVersion === 'latest' ? 'v2' : 'latest';
+            updatePhase(`ROLLBACK - ${state.imageVersion} → ${previousVersion}`);
+            addEvent(`Rollback : mon-app-tp1:${state.imageVersion} → mon-app-tp1:${previousVersion}`, 'warning');
+            
+            state.imageVersion = previousVersion;
+            
+            // Simuler le rollback
+            let rollbackCount = 0;
+            const interval = setInterval(() => {
+                if (rollbackCount < state.pods.length) {
+                    state.pods[rollbackCount].status = 'creating';
+                    state.pods[rollbackCount].image = `mon-app-tp1:${previousVersion}`;
+                    renderPods();
+                    rollbackCount++;
+                } else {
+                    clearInterval(interval);
+                    state.pods.forEach(pod => pod.status = 'running');
+                    renderPods();
+                    updateImageTag();
+                    addEvent(`✓ Rollback complété - Retour à ${previousVersion}`, 'success');
+                    updatePhase('READY');
+                    addTimelineItem(`Rollback vers ${previousVersion}`, 'info');
+                }
+            }, 800);
+        }
+
+        // Mettre à jour le tag d'image
+        function updateImageTag() {
+            const tagEl = document.getElementById('imageTag');
+            tagEl.textContent = `mon-app-tp1:${state.imageVersion}`;
+            tagEl.className = `image-tag ${state.imageVersion === 'latest' ? 'tag-latest' : 'tag-v2'}`;
+            document.getElementById('revision').textContent = state.revision;
+        }
+
+        // Mettre à jour les statistiques
+        function updateStats() {
+            document.getElementById('replicasCount').textContent = state.replicas;
+            document.getElementById('podsRunning').textContent = state.pods.filter(p => p.status === 'running').length;
+            document.getElementById('totalPods').textContent = state.replicas;
+            document.getElementById('readyPods').textContent = state.pods.filter(p => p.status === 'running').length;
+            document.getElementById('upToDatePods').textContent = state.replicas;
+            document.getElementById('availablePods').textContent = state.pods.filter(p => p.status === 'running').length;
+        }
+
+        // Ajouter un événement
+        function addEvent(text, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString('fr-FR');
+            state.events.unshift({ text, type, timestamp });
+            if (state.events.length > 20) state.events.pop();
+            
+            const eventsContainer = document.getElementById('events');
+            eventsContainer.innerHTML = state.events.map((e, i) => `
+                <div style="margin-bottom: 8px; padding: 8px; background: white; border-radius: 4px; border-left: 3px solid ${getColorForType(e.type)};">
+                    <span style="color: #999; font-size: 0.85em;">[${e.timestamp}]</span>
+                    <span style="color: ${getColorForType(e.type)}; font-weight: bold;"> ${e.text}</span>
+                </div>
+            `).join('');
+        }
+
+        // Obtenir la couleur pour le type d'événement
+        function getColorForType(type) {
+            const colors = {
+                'info': '#2196F3',
+                'success': '#4CAF50',
+                'warning': '#FF9800',
+                'error': '#F44336'
+            };
+            return colors[type] || '#2196F3';
+        }
+
+        // Ajouter un événement à la timeline
+        function addTimelineItem(text, type = 'info') {
+            const timeline = document.getElementById('timeline');
+            const item = document.createElement('div');
+            item.className = 'timeline-item';
+            item.style.animationDelay = `${timeline.children.length * 0.1}s`;
+            item.innerHTML = `
+                <div class="timeline-marker">✓</div>
+                <div class="timeline-content" style="border-left-color: ${getColorForType(type)};">
+                    <div style="font-weight: bold; color: ${getColorForType(type)};">${text}</div>
+                    <div class="timestamp">${new Date().toLocaleTimeString('fr-FR')}</div>
+                </div>
+            `;
+            timeline.appendChild(item);
+        }
+
+        // Mettre à jour la phase
+        function updatePhase(phaseName) {
+            document.getElementById('phaseIndicator').textContent = `Phase: ${phaseName}`;
+        }
+
+        // Initialiser
+        init();
+    </script>
+</body>
+</html>

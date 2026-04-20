@@ -1,0 +1,196 @@
+---
+# Playbook Ansible - TP2 Deploiement Kubernetes
+# Auteur  : SAWADOGO Imaane
+# Institut : 2iE
+#
+# Notion cle : IDEMPOTENCE
+# Chaque tache produit le meme resultat qu elle soit executee une ou plusieurs fois.
+# Ansible verifie l etat actuel avant d agir. Si l etat souhaite est deja atteint,
+# aucune action n est effectuee.
+
+- name: Preparation de l environnement Kubernetes
+  hosts: all
+  become: true
+  vars:
+    kubectl_version: "1.29.0"
+    docker_packages:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    namespace: tp2
+    manifest_dir: /opt/kubernetes/manifests
+
+  tasks:
+
+    # ----------------------------------------------------------------
+    # SECTION 1 : Installation de Docker
+    # Idempotente : si Docker est deja installe, les taches sont passees
+    # ----------------------------------------------------------------
+
+    - name: Suppression des anciennes versions de Docker
+      ansible.builtin.apt:
+        name:
+          - docker
+          - docker-engine
+          - docker.io
+          - containerd
+          - runc
+        state: absent
+      when: ansible_os_family == "Debian"
+
+    - name: Installation des dependances systeme pour Docker
+      ansible.builtin.apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+        state: present
+        update_cache: true
+      when: ansible_os_family == "Debian"
+
+    - name: Ajout de la cle GPG officielle de Docker
+      ansible.builtin.apt_key:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Ajout du depot Docker
+      ansible.builtin.apt_repository:
+        repo: "deb [arch=amd64] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+        state: present
+        filename: docker
+      when: ansible_os_family == "Debian"
+
+    - name: Installation de Docker
+      ansible.builtin.apt:
+        name: "{{ docker_packages }}"
+        state: present
+        update_cache: true
+      when: ansible_os_family == "Debian"
+
+    - name: Activation et demarrage du service Docker
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Verification que Docker est operationnel
+      ansible.builtin.command: docker --version
+      register: docker_version_output
+      changed_when: false
+
+    - name: Affichage de la version Docker installee
+      ansible.builtin.debug:
+        msg: "Docker installe : {{ docker_version_output.stdout }}"
+
+    # ----------------------------------------------------------------
+    # SECTION 2 : Installation de kubectl
+    # Idempotente : telechargement uniquement si la version differe
+    # ----------------------------------------------------------------
+
+    - name: Telechargement de kubectl version {{ kubectl_version }}
+      ansible.builtin.get_url:
+        url: "https://dl.k8s.io/release/v{{ kubectl_version }}/bin/linux/amd64/kubectl"
+        dest: /usr/local/bin/kubectl
+        mode: "0755"
+        force: false
+      register: kubectl_download
+
+    - name: Verification de l installation de kubectl
+      ansible.builtin.command: kubectl version --client --output=yaml
+      register: kubectl_version_output
+      changed_when: false
+
+    - name: Affichage de la version kubectl installee
+      ansible.builtin.debug:
+        msg: "kubectl installe : {{ kubectl_version_output.stdout_lines[0] }}"
+
+    # ----------------------------------------------------------------
+    # SECTION 3 : Preparation des repertoires et des manifests
+    # Idempotente : creation uniquement si le repertoire n existe pas
+    # ----------------------------------------------------------------
+
+    - name: Creation du repertoire de manifests Kubernetes
+      ansible.builtin.file:
+        path: "{{ manifest_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copie des manifests Kubernetes sur le serveur
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ manifest_dir }}/{{ item | basename }}"
+        mode: "0644"
+      loop:
+        - ../kubernetes/namespace.yaml
+        - ../kubernetes/deployment.yaml
+        - ../kubernetes/service.yaml
+        - ../kubernetes/hpa.yaml
+        - ../rbac/rbac.yaml
+        - ../rbac/secret.yaml
+
+    # ----------------------------------------------------------------
+    # SECTION 4 : Application des manifests Kubernetes
+    # Idempotente : kubectl apply compare l etat souhaite et l etat reel
+    # ----------------------------------------------------------------
+
+    - name: Creation du namespace tp2
+      ansible.builtin.command:
+        cmd: kubectl apply -f {{ manifest_dir }}/namespace.yaml
+      register: ns_result
+      changed_when: "'created' in ns_result.stdout or 'configured' in ns_result.stdout"
+
+    - name: Application des ressources RBAC et Secrets
+      ansible.builtin.command:
+        cmd: "kubectl apply -f {{ item }}"
+      loop:
+        - "{{ manifest_dir }}/rbac.yaml"
+        - "{{ manifest_dir }}/secret.yaml"
+      register: rbac_result
+      changed_when: "'created' in rbac_result.stdout or 'configured' in rbac_result.stdout"
+
+    - name: Deploiement de l application
+      ansible.builtin.command:
+        cmd: kubectl apply -f {{ manifest_dir }}/deployment.yaml
+      register: deploy_result
+      changed_when: "'created' in deploy_result.stdout or 'configured' in deploy_result.stdout"
+
+    - name: Application du Service
+      ansible.builtin.command:
+        cmd: kubectl apply -f {{ manifest_dir }}/service.yaml
+      register: svc_result
+      changed_when: "'created' in svc_result.stdout or 'configured' in svc_result.stdout"
+
+    - name: Application du HorizontalPodAutoscaler
+      ansible.builtin.command:
+        cmd: kubectl apply -f {{ manifest_dir }}/hpa.yaml
+      register: hpa_result
+      changed_when: "'created' in hpa_result.stdout or 'configured' in hpa_result.stdout"
+
+    # ----------------------------------------------------------------
+    # SECTION 5 : Verification du deploiement
+    # ----------------------------------------------------------------
+
+    - name: Attente que les pods soient prets (timeout 120 secondes)
+      ansible.builtin.command:
+        cmd: kubectl rollout status deployment/mon-app-deployment -n tp2 --timeout=120s
+      register: rollout_status
+      changed_when: false
+
+    - name: Affichage de l etat du deploiement
+      ansible.builtin.debug:
+        msg: "{{ rollout_status.stdout }}"
+
+    - name: Listing des pods en cours d execution
+      ansible.builtin.command:
+        cmd: kubectl get pods -n tp2 -o wide
+      register: pods_list
+      changed_when: false
+
+    - name: Affichage des pods
+      ansible.builtin.debug:
+        msg: "{{ pods_list.stdout_lines }}"

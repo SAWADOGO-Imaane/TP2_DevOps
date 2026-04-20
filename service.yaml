@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mon-app-service
+  namespace: tp2
+  labels:
+    app: mon-app
+spec:
+  selector:
+    app: mon-app
+  type: NodePort
+  ports:
+    - protocol: TCP
+      port: 80          # Port expose par le Service a l interieur du cluster
+      targetPort: 80    # Port sur lequel le conteneur ecoute
+      nodePort: 30080   # Port expose sur le noeud (accessible depuis l exterieur)
+      name: http

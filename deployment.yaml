@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mon-app-deployment
+  namespace: tp2
+  labels:
+    app: mon-app
+    version: "1.0"
+    managed-by: "TP2-SAWADOGO"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: mon-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # Un pod supplementaire peut etre cree pendant la mise a jour
+      maxUnavailable: 1  # Un seul pod peut etre indisponible pendant la mise a jour
+  template:
+    metadata:
+      labels:
+        app: mon-app
+        version: "1.0"
+    spec:
+      serviceAccountName: mon-app-sa
+      containers:
+        - name: mon-app
+          image: mon-app-tp1:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mon-app-secret
+                  key: db-password
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"
+            limits:
+              memory: "128Mi"
+              cpu: "250m"
+          # Liveness Probe : verifie que le conteneur est vivant
+          # Si elle echoue, Kubernetes redemarrera le conteneur
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 3
+            successThreshold: 1
+          # Readiness Probe : verifie que le conteneur est pret a recevoir du trafic
+          # Si elle echoue, le pod est retire de la rotation du Service
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 3
+            successThreshold: 1
